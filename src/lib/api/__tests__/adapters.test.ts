@@ -98,6 +98,7 @@ describe('anchorPositionToFE', () => {
       pathTone: 'bull',
       pathDissolved: false,
       estimatedPayout: 0,
+      exitOpen: false,
     })
     expect(pos.id).toBe('7-3')
     expect(pos.marketIdNum).toBe(7)
@@ -115,6 +116,7 @@ describe('anchorPositionToFE', () => {
       pathTone: 'neutral',
       pathDissolved: false,
       estimatedPayout: 0,
+      exitOpen: false,
     })
     expect(pos.marketState).toBe('settled')
     expect(pos.pair).toBe('ETH/USDC')
@@ -134,6 +136,7 @@ describe('anchorPositionToFE', () => {
       pathTone: 'bull',
       pathDissolved: false,
       estimatedPayout: 0,
+      exitOpen: false,
     })
     expect(live.entryMultiplier).toBeCloseTo(1.8, 3)
 
@@ -147,6 +150,7 @@ describe('anchorPositionToFE', () => {
       pathTone: 'bull',
       pathDissolved: false,
       estimatedPayout: 0,
+      exitOpen: false,
     })
     expect(empty.entryMultiplier).toBe(0)
   })
@@ -164,8 +168,10 @@ describe('anchorPositionToFE', () => {
       pathTone: 'bull',
       pathDissolved: false,
       estimatedPayout: 42.5,
+      exitOpen: true,
     })
     expect(pos.estimatedPayout).toBe(42.5)
+    expect(pos.exitOpen).toBe(true)
   })
 })
 

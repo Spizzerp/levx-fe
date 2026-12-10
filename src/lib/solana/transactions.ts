@@ -38,8 +38,11 @@ import {
 } from './pda'
 import { buildTransaction } from '@/lib/chain/buildTransaction'
 import { getPriorityFee } from '@/lib/chain/priorityFee'
+import { exitPreflightError } from '@/lib/market/status'
+import type { MarketState } from '@/types/market'
 import {
   applySlippageTolerance,
+  estimateExitUserPayout,
   estimateLmsrExitPayout,
   estimateLmsrSharesOut,
   estimateQuadraticExitPayout,
@@ -329,11 +332,15 @@ function exitPositionMinPayoutOut(
         sharesScaled: sharesHuman,
       })
     : undefined
-  const grossPayout =
+  const sellValue =
     eigenGrossPayout !== undefined
       ? Math.min(eigenGrossPayout, fallbackGrossPayout)
       : fallbackGrossPayout
-  const userPayout = grossPayout * (1 - feeBps / 10_000)
+  const userPayout = estimateExitUserPayout({
+    sellValue,
+    collateral: (positionAcc.collateral as BN).toNumber() / SCALE,
+    feeBps,
+  })
   const minHuman = applySlippageTolerance(userPayout, tol)
   return fixedPointFloorWithRoundingSlack(minHuman)
 }
@@ -778,6 +785,15 @@ export function useExitPosition() {
         program.account.protocolState.fetch(protocolPda),
         program.account.position.fetch(positionPda),
       ])
+      // The portfolio row is a snapshot. Stop here, before a wallet signature, if the
+      // market has left its exit window since that snapshot was taken.
+      const blocked = exitPreflightError({
+        state: Object.keys(marketAcc.state)[0].toLowerCase() as MarketState,
+        completedCheckpoints: marketAcc.completedCheckpoints,
+        totalCheckpoints: marketAcc.totalCheckpoints,
+      })
+      if (blocked) throw Object.assign(new Error(blocked), { code: blocked })
+
       const eigenPolicy = await loadEigenCachePolicy(program, marketId, marketPda, marketAcc)
       const vault = marketAcc.vault
       const quoteMint = marketAcc.quoteMint
@@ -814,7 +830,10 @@ export function useExitPosition() {
       queryClient.invalidateQueries({ queryKey: ['markets'] })
       toast.success('Position closed', { txSig: sig })
     },
-    onError: (err) => {
+    onError: (err, { marketId }) => {
+      // A refusal usually means the row was stale (cutoff passed, already exited): refresh it.
+      queryClient.invalidateQueries({ queryKey: ['userPosition', String(marketId)] })
+      queryClient.invalidateQueries({ queryKey: ['userPositions'] })
       toast.error('Failed to close position', {
         message: describeTxError(err, 'Unknown error'),
       })

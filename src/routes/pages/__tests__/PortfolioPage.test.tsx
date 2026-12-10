@@ -101,7 +101,8 @@ const FIXTURE: UserPosition[] = [
     exposure: 250,
     entryMultiplier: 1.85,
     entryTime: 0,
-    estimatedPayout: 462.5,
+    estimatedPayout: 240,
+    exitOpen: true,
     dissolved: false,
     claimed: false,
   },
@@ -123,6 +124,7 @@ const FIXTURE: UserPosition[] = [
     entryMultiplier: 2.15,
     entryTime: 0,
     estimatedPayout: 107.5,
+    exitOpen: false,
     dissolved: false,
     claimed: false,
   },
@@ -160,5 +162,32 @@ describe('PortfolioPage', () => {
     // Open Positions tile counts only active.
     const openCounter = screen.getByText('Open Positions').nextElementSibling
     expect(openCounter?.textContent).toContain('1')
+  })
+
+  it('offers Close on an active position while exits are open', () => {
+    setConnected(true)
+    positionsRef.current = FIXTURE
+    render(withQueryClient(<PortfolioPage />))
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
+  })
+
+  it('shows that exits are closed instead of Close after the trading cutoff', () => {
+    setConnected(true)
+    positionsRef.current = [{ ...FIXTURE[0], marketState: 'sampling', exitOpen: false }]
+    render(withQueryClient(<PortfolioPage />))
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    expect(screen.getByText('Exits closed')).toBeInTheDocument()
+  })
+
+  it('offers no Close on a position that has already exited or whose path dissolved', () => {
+    setConnected(true)
+    positionsRef.current = [
+      { ...FIXTURE[0], id: '1-1', claimed: true },
+      { ...FIXTURE[0], id: '1-2', pathIndex: 2, pathLabel: 'Path C', dissolved: true },
+    ]
+    render(withQueryClient(<PortfolioPage />))
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    expect(screen.getByText('Exited')).toBeInTheDocument()
+    expect(screen.getByText('Dissolved')).toBeInTheDocument()
   })
 })

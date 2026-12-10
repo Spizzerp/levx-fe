@@ -22,6 +22,7 @@ function rawPosition(
 }
 
 const baseMarket = {
+  exitOpen: false,
   marketShareQuantitiesScaled: [0, 0, 0, 0],
   marketLmsrAlphaScaled: 100,
   marketAmplitudesScaled: [1, 1, 1, 1],
@@ -159,5 +160,36 @@ describe('computeEstimatedPayout', () => {
     })
 
     expect(result).toBeGreaterThan(0.8)
+  })
+
+  it('caps the estimate at the collateral while the position can still exit', () => {
+    // On this skewed book the 45 shares mark far above the 25 wagered.
+    const skewed = { ...baseMarket, marketShareQuantitiesScaled: [0, 5_000, 0, 0] }
+    for (const marketState of ['active', 'sampling'] as const) {
+      const result = computeEstimatedPayout({
+        positionRaw: rawPosition(),
+        pathDissolved: false,
+        pathIndex: 1,
+        marketState,
+        ...skewed,
+        exitOpen: true,
+      })
+      expect(result).toBe(25)
+    }
+  })
+
+  it('leaves the mark uncapped once exits are closed, in sampling past the cutoff and after', () => {
+    const skewed = { ...baseMarket, marketShareQuantitiesScaled: [0, 5_000, 0, 0] }
+    for (const marketState of ['sampling', 'settling'] as const) {
+      const result = computeEstimatedPayout({
+        positionRaw: rawPosition(),
+        pathDissolved: false,
+        pathIndex: 1,
+        marketState,
+        ...skewed,
+        exitOpen: false,
+      })
+      expect(result).toBeGreaterThan(25)
+    }
   })
 })
