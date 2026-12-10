@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   exitPreflightError,
+  exitPreflightErrorForAccount,
   getMarketDisplayState,
   getWageringCutoffCheckpoint,
   isMarketExitOpen,
@@ -60,5 +61,32 @@ describe('market status helpers', () => {
       'TradingCutoffReached',
     )
     expect(exitPreflightError({ ...base, state: 'settling' })).toBe('WagersNotAccepted')
+  })
+
+  it('agrees with the program rule completed * 5 < total * 4 at small and awkward totals', () => {
+    for (const total of [0, 1, 2, 4, 5, 6, 7, 42]) {
+      for (let completed = 0; completed <= total; completed += 1) {
+        expect(
+          isMarketExitOpen({
+            state: 'sampling',
+            completedCheckpoints: completed,
+            totalCheckpoints: total,
+          }),
+        ).toBe(total > 0 && completed * 5 < total * 4)
+      }
+    }
+  })
+
+  it('reads the exit window off a market account as Anchor decodes it', () => {
+    const account = (state: string, completedCheckpoints: number) => ({
+      state: { [state]: {} },
+      completedCheckpoints,
+      totalCheckpoints: 42,
+    })
+    expect(exitPreflightErrorForAccount(account('active', 0))).toBeNull()
+    expect(exitPreflightErrorForAccount(account('sampling', 33))).toBeNull()
+    expect(exitPreflightErrorForAccount(account('sampling', 34))).toBe('TradingCutoffReached')
+    expect(exitPreflightErrorForAccount(account('settling', 34))).toBe('WagersNotAccepted')
+    expect(exitPreflightErrorForAccount(account('void', 0))).toBe('WagersNotAccepted')
   })
 })

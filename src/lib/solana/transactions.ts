@@ -38,8 +38,7 @@ import {
 } from './pda'
 import { buildTransaction } from '@/lib/chain/buildTransaction'
 import { getPriorityFee } from '@/lib/chain/priorityFee'
-import { exitPreflightError } from '@/lib/market/status'
-import type { MarketState } from '@/types/market'
+import { exitPreflightErrorForAccount } from '@/lib/market/status'
 import {
   applySlippageTolerance,
   estimateExitUserPayout,
@@ -787,11 +786,7 @@ export function useExitPosition() {
       ])
       // The portfolio row is a snapshot. Stop here, before a wallet signature, if the
       // market has left its exit window since that snapshot was taken.
-      const blocked = exitPreflightError({
-        state: Object.keys(marketAcc.state)[0].toLowerCase() as MarketState,
-        completedCheckpoints: marketAcc.completedCheckpoints,
-        totalCheckpoints: marketAcc.totalCheckpoints,
-      })
+      const blocked = exitPreflightErrorForAccount(marketAcc)
       if (blocked) throw Object.assign(new Error(blocked), { code: blocked })
 
       const eigenPolicy = await loadEigenCachePolicy(program, marketId, marketPda, marketAcc)

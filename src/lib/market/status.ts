@@ -38,6 +38,22 @@ export function exitPreflightError(
   return isMarketExitOpen(market) ? null : 'TradingCutoffReached'
 }
 
+/**
+ * `exitPreflightError` for a market account as Anchor decodes it: the state is an enum object
+ * such as `{ sampling: {} }` and the checkpoint counts are plain numbers (`u16`).
+ */
+export function exitPreflightErrorForAccount(account: {
+  state: Record<string, unknown>
+  completedCheckpoints: number
+  totalCheckpoints: number
+}): 'WagersNotAccepted' | 'TradingCutoffReached' | null {
+  return exitPreflightError({
+    state: Object.keys(account.state)[0].toLowerCase() as MarketState,
+    completedCheckpoints: account.completedCheckpoints,
+    totalCheckpoints: account.totalCheckpoints,
+  })
+}
+
 export function getMarketDisplayState(market: MarketWageringState): MarketState {
   if (!WAGERING_STATES.has(market.state)) return market.state
   const cutoff = getWageringCutoffCheckpoint(market.totalCheckpoints)

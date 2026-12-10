@@ -101,7 +101,7 @@ const FIXTURE: UserPosition[] = [
     exposure: 250,
     entryMultiplier: 1.85,
     entryTime: 0,
-    estimatedPayout: 240,
+    estimatedPayout: 242.5,
     exitOpen: true,
     dissolved: false,
     claimed: false,

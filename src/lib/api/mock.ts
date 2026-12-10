@@ -467,7 +467,7 @@ const USER_POSITIONS: UserPosition[] = [
     exposure: 250,
     entryMultiplier: 1.85,
     entryTime: NOW - 2 * DAY,
-    estimatedPayout: 241.25,
+    estimatedPayout: 242.5,
     exitOpen: true,
     dissolved: false,
     claimed: false,
