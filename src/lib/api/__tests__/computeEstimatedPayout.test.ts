@@ -2,7 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { BN } from '@coral-xyz/anchor'
 import { PublicKey } from '@solana/web3.js'
 
-import { computeEstimatedPayout, estimateCurrentPathPrices } from '@/lib/api/onchain'
+import {
+  computeEstimatedPayout,
+  estimateCurrentPathPrices,
+  marketExitOpen,
+  settleFeeBpsOf,
+} from '@/lib/api/onchain'
 import { SCALE } from '@/lib/constants'
 
 function rawPosition(
@@ -22,6 +27,8 @@ function rawPosition(
 }
 
 const baseMarket = {
+  exitOpen: false,
+  settleFeeBps: 300,
   marketShareQuantitiesScaled: [0, 0, 0, 0],
   marketLmsrAlphaScaled: 100,
   marketAmplitudesScaled: [1, 1, 1, 1],
@@ -159,5 +166,83 @@ describe('computeEstimatedPayout', () => {
     })
 
     expect(result).toBeGreaterThan(0.8)
+  })
+
+  it('shows what Close pays while the position can still exit: capped at the collateral, less the rake', () => {
+    // On this skewed book the 45 shares mark far above the 25 wagered.
+    const skewed = { ...baseMarket, marketShareQuantitiesScaled: [0, 5_000, 0, 0] }
+    for (const marketState of ['active', 'sampling'] as const) {
+      const result = computeEstimatedPayout({
+        positionRaw: rawPosition(),
+        pathDissolved: false,
+        pathIndex: 1,
+        marketState,
+        ...skewed,
+        exitOpen: true,
+      })
+      // 25 collateral less the 3% settlement rake: a capped exit is a small loss, never break-even.
+      expect(result).toBeCloseTo(24.25, 10)
+    }
+  })
+
+  it('takes the rake off an uncapped exit value too', () => {
+    // A 1 USDC fresh-market wager, as in the mark-to-market test above: the mark is just under 1.
+    const freshWager = {
+      positionRaw: rawPosition({ collateral: new BN(SCALE), lmsrShares: new BN(533_426) }),
+      pathDissolved: false,
+      pathIndex: 0,
+      marketState: 'active' as const,
+      ...baseMarket,
+      marketShareQuantitiesScaled: [0.533426, 0, 0, 0, 0],
+      marketLmsrAlphaScaled: 1,
+      marketAmplitudesScaled: [1, 1, 1, 1, 1],
+      marketPricingActiveMask: 0b11111,
+      marketNumPaths: 5,
+    }
+    const mark = computeEstimatedPayout({ ...freshWager, exitOpen: false })
+    const exitValue = computeEstimatedPayout({ ...freshWager, exitOpen: true })
+    expect(mark).toBeGreaterThan(0.99)
+    expect(mark).toBeLessThanOrEqual(1)
+    expect(exitValue).toBeCloseTo(mark * 0.97, 10)
+  })
+
+  it('leaves the mark uncapped once exits are closed, in sampling past the cutoff and after', () => {
+    const skewed = { ...baseMarket, marketShareQuantitiesScaled: [0, 5_000, 0, 0] }
+    for (const marketState of ['sampling', 'settling'] as const) {
+      const result = computeEstimatedPayout({
+        positionRaw: rawPosition(),
+        pathDissolved: false,
+        pathIndex: 1,
+        marketState,
+        ...skewed,
+        exitOpen: false,
+      })
+      expect(result).toBeGreaterThan(25)
+    }
+  })
+})
+
+describe('marketExitOpen', () => {
+  it('reads the checkpoint counts off the raw market account, as numbers or BN', () => {
+    expect(marketExitOpen({ completedCheckpoints: 33, totalCheckpoints: 42 }, 'sampling')).toBe(
+      true,
+    )
+    expect(marketExitOpen({ completedCheckpoints: 34, totalCheckpoints: 42 }, 'sampling')).toBe(
+      false,
+    )
+    expect(
+      marketExitOpen({ completedCheckpoints: new BN(3), totalCheckpoints: new BN(5) }, 'active'),
+    ).toBe(true)
+    expect(marketExitOpen({ completedCheckpoints: 0, totalCheckpoints: 42 }, 'settling')).toBe(
+      false,
+    )
+  })
+})
+
+describe('settleFeeBpsOf', () => {
+  it('uses the market override when set, else the protocol default', () => {
+    expect(settleFeeBpsOf({ feeSettleBpsOverride: null }, { defaultFeeSettleBps: 300 })).toBe(300)
+    expect(settleFeeBpsOf({ feeSettleBpsOverride: 150 }, { defaultFeeSettleBps: 300 })).toBe(150)
+    expect(settleFeeBpsOf({ feeSettleBpsOverride: 0 }, { defaultFeeSettleBps: 300 })).toBe(0)
   })
 })

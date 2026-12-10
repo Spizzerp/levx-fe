@@ -49,12 +49,14 @@ import {
   type EigenCacheQuoteSnapshot,
 } from '../solana/eigenCache'
 import {
+  estimateExitUserPayout,
   estimateLmsrExitPayout,
   estimateLmsrPrices,
   estimateQuadraticPrices,
   probabilityToMultiplier,
 } from '../solana/lmsr'
 import { SCALE } from '@/lib/constants'
+import { isMarketExitOpen } from '@/lib/market/status'
 import { formatAiPathLabel } from '@/lib/pathLabels'
 
 type DerivedPathTone = Exclude<PathTone, 'custom'>
@@ -547,6 +549,26 @@ export async function getUserPosition(
   return all.find((p) => p.marketId === marketId) ?? null
 }
 
+/** Whether `exit_position` accepts this market right now: state plus the 80% trading cutoff. */
+export function marketExitOpen(marketRaw: any, state: MarketState): boolean {
+  return isMarketExitOpen({
+    state,
+    completedCheckpoints: numericValue(
+      marketRaw.completedCheckpoints,
+      'market.completedCheckpoints',
+    ),
+    totalCheckpoints: numericValue(marketRaw.totalCheckpoints, 'market.totalCheckpoints'),
+  })
+}
+
+/** The settlement rake an exit or claim on this market pays: its override if set, else the protocol default. */
+export function settleFeeBpsOf(marketRaw: any, protocolRaw: any): number {
+  const override = marketRaw.feeSettleBpsOverride
+  return override !== null && override !== undefined
+    ? numericValue(override, 'market.feeSettleBpsOverride')
+    : numericValue(protocolRaw.defaultFeeSettleBps, 'protocolState.defaultFeeSettleBps')
+}
+
 /**
  * Compute a user-facing "estimated payout" for a position. The on-chain
  * `position.final_payout` is initialized to 0 and only written by
@@ -559,12 +581,14 @@ export async function getUserPosition(
  *   - `void`      → `collateral` (refund — `claim` returns the original wager)
  *   - else        → LMSR mark-to-market via `estimateLmsrExitPayout`,
  *                   which is the same closed-form `exit_position` uses on-chain
- *                   for the λ=0 tier
+ *                   for the λ=0 tier. While the position can still exit
+ *                   (`exitOpen`) the estimate is what Close would pay: the
+ *                   mark capped at the collateral, less the settlement rake,
+ *                   as `exit_position` computes it.
  *
- * The LMSR estimate is gross of the settlement rake (typically 1–2% via
- * `default_fee_settle_bps`) — close enough for at-a-glance UI. Slippage
- * tolerance on the actual exit/claim still goes through the real on-chain
- * computation.
+ * Once exits are closed the LMSR mark is shown as is, gross of the settlement
+ * rake — close enough for at-a-glance UI. Slippage tolerance on the actual
+ * exit/claim still goes through the real on-chain computation.
  */
 export function computeEstimatedPayout(args: {
   positionRaw: {
@@ -576,6 +600,10 @@ export function computeEstimatedPayout(args: {
   pathDissolved: boolean
   pathIndex: number
   marketState: MarketState
+  /** Whether the market still accepts exits; see `isMarketExitOpen`. */
+  exitOpen: boolean
+  /** Settlement rake in bps (`settleFeeBpsOf`); applied to the exit estimate while `exitOpen`. */
+  settleFeeBps: number
   marketShareQuantitiesScaled: number[]
   marketLmsrAlphaScaled: number
   marketAmplitudesScaled: number[]
@@ -595,7 +623,7 @@ export function computeEstimatedPayout(args: {
     args.marketPricingActiveMask !== undefined
       ? activeMaskFromPricingMask(args.marketPricingActiveMask, args.marketNumPaths)
       : args.marketAmplitudesScaled.slice(0, args.marketNumPaths).map((a) => a > 0)
-  return estimateLmsrExitPayout({
+  const mark = estimateLmsrExitPayout({
     shareQuantities: args.marketShareQuantitiesScaled,
     numPaths: args.marketNumPaths,
     lmsrAlpha: args.marketLmsrAlphaScaled,
@@ -603,6 +631,14 @@ export function computeEstimatedPayout(args: {
     sharesScaled,
     activeMask,
   })
+  if (args.exitOpen) {
+    return estimateExitUserPayout({
+      sellValue: mark,
+      collateral: args.positionRaw.collateral.toNumber() / SCALE,
+      feeBps: args.settleFeeBps,
+    })
+  }
+  return mark
 }
 
 /**
@@ -641,11 +677,15 @@ export async function getPosition(
     )
     const amplitudesScaled = scaledArray(marketRaw.amplitudes, numPaths, 'market.amplitudes')
     const lmsrAlphaScaled = numericValue(marketRaw.lmsrAlpha, 'market.lmsrAlpha') / SCALE
+    const exitOpen = marketExitOpen(marketRaw, marketState)
+    const protocolRaw: any = await program.account.protocolState.fetch(deriveProtocolPda()[0])
     const estimatedPayout = computeEstimatedPayout({
       positionRaw,
       pathDissolved: path.dissolved,
       pathIndex,
       marketState,
+      exitOpen,
+      settleFeeBps: settleFeeBpsOf(marketRaw, protocolRaw),
       marketShareQuantitiesScaled: shareQuantitiesScaled,
       marketLmsrAlphaScaled: lmsrAlphaScaled,
       marketAmplitudesScaled: amplitudesScaled,
@@ -665,6 +705,7 @@ export async function getPosition(
       pathTone: path.tone,
       pathDissolved: path.dissolved,
       estimatedPayout,
+      exitOpen,
     })
   } catch {
     // Account doesn't exist — user has no position on this path
@@ -694,6 +735,8 @@ export async function getUserPositions(wallet: PublicKey | null): Promise<UserPo
   interface MarketCacheEntry {
     marketIdNum: number
     marketState: MarketState
+    exitOpen: boolean
+    settleFeeBps: number
     pair: string
     base: string
     quote: string
@@ -706,6 +749,10 @@ export async function getUserPositions(wallet: PublicKey | null): Promise<UserPo
     lmsrAlphaScaled: number
   }
   const marketCache = new Map<string, MarketCacheEntry | null>()
+  // One ProtocolState read per call, and only when there is a market to price.
+  let protocolRead: Promise<any> | undefined
+  const protocolState = () =>
+    (protocolRead ??= program.account.protocolState.fetch(deriveProtocolPda()[0]))
   const pathCache = new Map<
     string,
     { label: string; tone: ReturnType<typeof deriveTone>; dissolved: boolean }
@@ -723,9 +770,12 @@ export async function getUserPositions(wallet: PublicKey | null): Promise<UserPo
         const marketRaw: any = await program.account.market.fetch(marketPubkey)
         const pairInfo = resolvePairLabel(marketRaw.baseMint, marketRaw.quoteMint)
         const numPaths = numericValue(marketRaw.numPaths, 'market.numPaths')
+        const marketState = parseMarketState(marketRaw.state) as MarketState
         mkt = {
           marketIdNum: numericValue(marketRaw.marketId, 'market.marketId'),
-          marketState: parseMarketState(marketRaw.state) as MarketState,
+          marketState,
+          exitOpen: marketExitOpen(marketRaw, marketState),
+          settleFeeBps: settleFeeBpsOf(marketRaw, await protocolState()),
           pair: pairInfo.pair,
           base: pairInfo.base,
           quote: pairInfo.quote,
@@ -790,6 +840,8 @@ export async function getUserPositions(wallet: PublicKey | null): Promise<UserPo
       pathDissolved: pathInfo.dissolved,
       pathIndex,
       marketState: mkt.marketState,
+      exitOpen: mkt.exitOpen,
+      settleFeeBps: mkt.settleFeeBps,
       marketShareQuantitiesScaled: mkt.shareQuantitiesScaled,
       marketLmsrAlphaScaled: mkt.lmsrAlphaScaled,
       marketAmplitudesScaled: mkt.amplitudesScaled,
@@ -808,6 +860,7 @@ export async function getUserPositions(wallet: PublicKey | null): Promise<UserPo
         pathTone: pathInfo.tone,
         pathDissolved: pathInfo.dissolved,
         estimatedPayout,
+        exitOpen: mkt.exitOpen,
       }),
     )
   }

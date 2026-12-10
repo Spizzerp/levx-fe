@@ -19,6 +19,41 @@ export function isMarketWageringOpen(market: MarketWageringState): boolean {
   return market.completedCheckpoints < cutoff
 }
 
+/**
+ * `exit_position` accepts an exit exactly while `place_wager` accepts a wager: the market is
+ * Active or Sampling and has not reached the 80% trading cutoff.
+ */
+export function isMarketExitOpen(market: MarketWageringState): boolean {
+  return isMarketWageringOpen(market)
+}
+
+/**
+ * The program error an exit on this market would hit before any pricing, or `null` when the exit
+ * can go ahead. Checked in the same order as `exit_position`: market state, then trading cutoff.
+ */
+export function exitPreflightError(
+  market: MarketWageringState,
+): 'WagersNotAccepted' | 'TradingCutoffReached' | null {
+  if (!WAGERING_STATES.has(market.state)) return 'WagersNotAccepted'
+  return isMarketExitOpen(market) ? null : 'TradingCutoffReached'
+}
+
+/**
+ * `exitPreflightError` for a market account as Anchor decodes it: the state is an enum object
+ * such as `{ sampling: {} }` and the checkpoint counts are plain numbers (`u16`).
+ */
+export function exitPreflightErrorForAccount(account: {
+  state: Record<string, unknown>
+  completedCheckpoints: number
+  totalCheckpoints: number
+}): 'WagersNotAccepted' | 'TradingCutoffReached' | null {
+  return exitPreflightError({
+    state: Object.keys(account.state)[0].toLowerCase() as MarketState,
+    completedCheckpoints: account.completedCheckpoints,
+    totalCheckpoints: account.totalCheckpoints,
+  })
+}
+
 export function getMarketDisplayState(market: MarketWageringState): MarketState {
   if (!WAGERING_STATES.has(market.state)) return market.state
   const cutoff = getWageringCutoffCheckpoint(market.totalCheckpoints)
