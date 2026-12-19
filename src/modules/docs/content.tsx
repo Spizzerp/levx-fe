@@ -747,7 +747,8 @@ DisputeBond:   ["dispute_bond", market]`}</CodeBlock>
           Users can place wagers during <Code>Active</Code> and <Code>Sampling</Code> until the 80%
           checkpoint cutoff. Entry fees are split between treasury and insurance, while collateral
           enters the market vault. Each wager mints path exposure, updates the path's wager totals,
-          and creates a <Code>Position</Code> PDA for the user and path.
+          and creates a <Code>Position</Code> PDA for the user and path. Exits follow the same
+          window and pay the sell value of the position's shares, never more than its collateral.
         </P>
         <P>
           Pricing uses a two-tier dispatch. If <Code>lambda &gt; 0</Code> and a fresh{' '}

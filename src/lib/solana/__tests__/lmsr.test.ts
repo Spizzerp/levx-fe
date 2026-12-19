@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 
 import {
   applySlippageTolerance,
+  capExitPayoutAtCollateral,
+  estimateExitUserPayout,
   estimateLmsrExitPayout,
   estimateLmsrPrices,
   estimateQuadraticPrices,
@@ -126,6 +128,38 @@ describe('estimateLmsrExitPayout', () => {
         sharesScaled: 0,
       }),
     ).toBe(0)
+  })
+})
+
+describe('capExitPayoutAtCollateral', () => {
+  it('passes a sell value at or below the collateral through', () => {
+    expect(capExitPayoutAtCollateral(90, 100)).toBe(90)
+    expect(capExitPayoutAtCollateral(100, 100)).toBe(100)
+    expect(capExitPayoutAtCollateral(0, 100)).toBe(0)
+  })
+
+  it('never returns more than the collateral, as exit_position pays', () => {
+    expect(capExitPayoutAtCollateral(100.010632, 100)).toBe(100)
+    expect(capExitPayoutAtCollateral(462.5, 250)).toBe(250)
+  })
+})
+
+describe('estimateExitUserPayout', () => {
+  it('takes the settlement rake from the sell value when it is below the collateral', () => {
+    expect(estimateExitUserPayout({ sellValue: 90, collateral: 100, feeBps: 300 })).toBeCloseTo(
+      87.3,
+      10,
+    )
+  })
+
+  it('takes the rake from the collateral when the sell value is above it', () => {
+    // The floor the exit hook derives from this must never exceed what the program pays:
+    // min(sell value, collateral) less the rake.
+    expect(estimateExitUserPayout({ sellValue: 130, collateral: 100, feeBps: 300 })).toBeCloseTo(
+      97,
+      10,
+    )
+    expect(estimateExitUserPayout({ sellValue: 130, collateral: 100, feeBps: 0 })).toBe(100)
   })
 })
 

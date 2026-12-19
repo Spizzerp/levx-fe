@@ -397,6 +397,8 @@ export interface UserPosition {
   entryTime: number
   /** Live payout estimate (settled = realized; otherwise = mark-to-market) */
   estimatedPayout: number
+  /** True while `exit_position` accepts this market: Active or Sampling, before the 80% trading cutoff. */
+  exitOpen: boolean
   /** True if path was dissolved → position is worthless */
   dissolved: boolean
   /** True once `claim` has been called and funds withdrawn */

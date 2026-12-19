@@ -294,6 +294,8 @@ export interface PositionContext {
    * P&L on every active and settled-but-unclaimed row.
    */
   estimatedPayout: number
+  /** Whether the market still accepts exits (state and trading cutoff); see `isMarketExitOpen`. */
+  exitOpen: boolean
 }
 
 export function anchorPositionToFE(raw: any, ctx: PositionContext): UserPosition {
@@ -318,6 +320,7 @@ export function anchorPositionToFE(raw: any, ctx: PositionContext): UserPosition
       bn(raw.costBasis, true) > 0 ? bn(raw.lmsrShares, true) / bn(raw.costBasis, true) : 0,
     entryTime: 0, // not directly stored on-chain; could derive from entered_at_checkpoint
     estimatedPayout: ctx.estimatedPayout,
+    exitOpen: ctx.exitOpen,
     dissolved: ctx.pathDissolved,
     claimed: raw.claimed,
   }

@@ -50,13 +50,13 @@ export const ERROR_MAP: Readonly<Record<string, DecodedError>> = {
   // ── Wager-time errors ─────────────────────────────────────────────
   WagersNotAccepted: {
     name: 'WagersNotAccepted',
-    userMessage: 'This market is not accepting wagers right now.',
-    hint: 'Wagers are only accepted during Active and Sampling states.',
+    userMessage: 'This market is not accepting wagers or exits right now.',
+    hint: 'Wagers and exits are only accepted during Active and Sampling states.',
   },
   TradingCutoffReached: {
     name: 'TradingCutoffReached',
     userMessage: 'Trading window closed.',
-    hint: 'Wagers stop after 80% of checkpoints to prevent late-information advantage.',
+    hint: 'Wagers and exits stop after 80% of checkpoints to prevent late-information advantage.',
   },
   WagerTooSmall: {
     name: 'WagerTooSmall',

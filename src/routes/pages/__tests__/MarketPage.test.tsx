@@ -836,6 +836,7 @@ describe('MarketPage state-gated controls', () => {
       entryMultiplier: 1,
       entryTime: 0,
       estimatedPayout: 31,
+      exitOpen: false,
       dissolved: false,
       claimed: false,
     }
@@ -875,6 +876,7 @@ describe('MarketPage state-gated controls', () => {
         entryMultiplier: 1,
         entryTime: 0,
         estimatedPayout: 31,
+        exitOpen: false,
         dissolved: false,
         claimed: false,
       }

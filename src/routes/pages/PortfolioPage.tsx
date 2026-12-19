@@ -31,15 +31,23 @@ const ACTIVE_STATES: ReadonlySet<MarketState> = new Set([
 const TERMINAL_STATES: ReadonlySet<MarketState> = new Set(['settled', 'void'])
 
 /**
- * Mirrors `exit_position.rs:91-93` — the program rejects exits in any
- * other state. Surface a status label instead of a Close button on
- * Settling/Maturing/Pending rows so users don't fire txs that will
- * deterministically revert.
+ * `exit_position` only accepts an unclaimed position on a live path, in an
+ * Active or Sampling market before the 80% trading cutoff (`pos.exitOpen`).
+ * Surface a status label instead of a Close button on every other row so
+ * users don't fire txs that will deterministically revert.
  */
-const EXITABLE_STATES: ReadonlySet<MarketState> = new Set(['active', 'sampling'])
+function closeUnavailableLabel(pos: UserPosition): string | null {
+  if (pos.claimed) return 'Exited'
+  if (pos.dissolved) return 'Dissolved'
+  if (!pos.exitOpen) return awaitingLabel(pos.marketState)
+  return null
+}
 
 function awaitingLabel(state: MarketState): string {
   switch (state) {
+    case 'active':
+    case 'sampling':
+      return 'Exits closed'
     case 'pending':
       return 'Awaiting paths'
     case 'settling':
@@ -192,11 +200,10 @@ export function PortfolioPage() {
       key: 'action',
       header: '',
       render: (pos) => {
-        if (!EXITABLE_STATES.has(pos.marketState)) {
+        const unavailable = closeUnavailableLabel(pos)
+        if (unavailable !== null) {
           return (
-            <span className="text-ink-dim font-mono text-caption uppercase">
-              {awaitingLabel(pos.marketState)}
-            </span>
+            <span className="text-ink-dim font-mono text-caption uppercase">{unavailable}</span>
           )
         }
         const closing = action.id === pos.id && action.kind === 'closing'

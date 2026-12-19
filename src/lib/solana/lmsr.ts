@@ -171,6 +171,31 @@ export function estimateLmsrSharesOut(
 }
 
 /**
+ * What `exit_position` pays before the settlement rake: the sell value of
+ * the position's shares, never more than its collateral. Mirrors
+ * `exit_gross_payout` in the program; the sell-value estimators below are
+ * uncapped.
+ */
+export function capExitPayoutAtCollateral(sellValue: number, collateral: number): number {
+  return Math.min(sellValue, collateral)
+}
+
+/**
+ * What an exit sends the user: the capped sell value less the settlement
+ * rake. `min_payout_out` is derived from this, so it must apply the cap
+ * first; a floor built on the uncapped sell value could exceed what the
+ * program will ever pay.
+ */
+export function estimateExitUserPayout(input: {
+  sellValue: number
+  collateral: number
+  feeBps: number
+}): number {
+  const gross = capExitPayoutAtCollateral(input.sellValue, input.collateral)
+  return gross * (1 - input.feeBps / 10_000)
+}
+
+/**
  * Estimate USDC payout for selling `sharesScaled` shares of path
  * `pathIndex` (full-exit equivalent — pass `position.lmsrShares`).
  * All inputs/outputs in human (scaled) units. Mirrors the program's
