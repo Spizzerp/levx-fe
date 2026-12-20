@@ -662,7 +662,12 @@ export type Levx = {
         },
         {
           "name": "user",
-          "signer": true
+          "docs": [
+            "PDA seeds and by `position.user == user.key()`. A signature is",
+            "optional: anyone may send `claim`, and without the holder's signature",
+            "the payout can only go to the holder's associated token account, while",
+            "nobody else may move tokens out of it."
+          ]
         },
         {
           "name": "tokenProgram",
@@ -3910,6 +3915,98 @@ export type Levx = {
       ]
     },
     {
+      "name": "sweepMarketVault",
+      "docs": [
+        "Admin-only. Sends whatever a Settled/Void market's vault still holds,",
+        "once every position is closed, to the protocol's insurance fund, so",
+        "that `close_market` can close the vault."
+      ],
+      "discriminator": [
+        220,
+        170,
+        141,
+        13,
+        0,
+        76,
+        95,
+        152
+      ],
+      "accounts": [
+        {
+          "name": "protocolState",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.market_id",
+                "account": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "insuranceFund",
+          "docs": [
+            "Insurance fund — receives the vault's remainder (same account as ProtocolState.insurance_fund)"
+          ],
+          "writable": true,
+          "relations": [
+            "protocolState"
+          ]
+        },
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "protocolState"
+          ]
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "unlinkMarketFromGroup",
       "discriminator": [
         142,
@@ -5000,6 +5097,19 @@ export type Levx = {
         154,
         14,
         179
+      ]
+    },
+    {
+      "name": "marketVaultSwept",
+      "discriminator": [
+        132,
+        75,
+        236,
+        22,
+        20,
+        6,
+        205,
+        74
       ]
     },
     {
@@ -7720,6 +7830,34 @@ export type Levx = {
           },
           {
             "name": "marketId",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "marketVaultSwept",
+      "docs": [
+        "Emitted by `sweep_market_vault`: what a terminal market's vault still held",
+        "once every position was closed, and the insurance fund account it went to."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "marketId",
+            "type": "u64"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "insuranceFund",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
             "type": "u64"
           }
         ]
